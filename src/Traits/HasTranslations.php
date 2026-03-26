@@ -12,26 +12,25 @@ trait HasTranslations
      */
 
     // -------------------------------------------------------------------------
+    // Initialization
+    // -------------------------------------------------------------------------
+
+    public function initializeHasTranslations(): void
+    {
+        $this->stagedTranslations = [];
+        $this->loadedTranslations = [];
+    }
+
+    // -------------------------------------------------------------------------
     // Boot
     // -------------------------------------------------------------------------
 
     public static function bootHasTranslations(): void
     {
-        // Intercept fill() on creating/updating to extract translatable arrays
-        static::creating(function ($model) {
-            $model->extractTranslatableFromAttributes();
-        });
-
-        static::updating(function ($model) {
-            $model->extractTranslatableFromAttributes();
-        });
-
-        // After the model is saved (has a PK), persist staged translations
         static::saved(function ($model) {
             $model->persistStagedTranslations();
         });
 
-        // Clean up all translations when the model is deleted
         static::deleted(function ($model) {
             Translation::query()
                 ->where('translatable_type', $model->getMorphClass())
@@ -41,46 +40,35 @@ trait HasTranslations
     }
 
     // -------------------------------------------------------------------------
-    // Auto-extraction — called on creating/updating
+    // fill() override — the single reliable entry point
     // -------------------------------------------------------------------------
 
     /**
-     * Scan $this->attributes for any translatable key whose value is an array.
-     * Strip it from attributes (so it doesn't hit the DB column) and stage it.
+     * Override fill() to extract translatable fields BEFORE Eloquent
+     * processes the attributes array. This sidesteps every issue with
+     * $fillable guards, setAttribute timing, and property initialization:
      *
-     * Supports two input shapes:
+     * 1. Pull out any key that is in $translatable and whose value is an array
+     * 2. Stage those translations
+     * 3. Pass the remaining attributes to parent::fill() as normal
      *
-     * Shape A — locale-keyed array (standard translatable input):
-     *   ['name' => ['en' => 'Chair', 'ar' => 'كرسي']]
-     *
-     * Shape B — plain string (non-translated assignment):
-     *   ['name' => 'Chair'] → stripped from attributes if no real DB column exists
+     * This means translatable fields do NOT need to be in $fillable.
      */
-    protected function extractTranslatableFromAttributes(): void
+    public function fill(array $attributes): static
     {
         foreach ($this->getTranslatableAttributes() as $field) {
-            if (! array_key_exists($field, $this->attributes)) {
-                continue;
-            }
-
-            $value = $this->attributes[$field];
-
-            if (is_array($value)) {
-                // Locale-keyed array — stage and remove from DB attributes
-                $this->stageFromLocaleArray($field, $value);
-                unset($this->attributes[$field]);
-            } else {
-                // Plain string — remove from attributes only if no real DB column
-                if (! $this->isRealColumn($field)) {
-                    unset($this->attributes[$field]);
-                }
+            if (array_key_exists($field, $attributes) && is_array($attributes[$field])) {
+                $this->stageFromLocaleArray($field, $attributes[$field]);
+                unset($attributes[$field]);
             }
         }
+
+        return parent::fill($attributes);
     }
 
     /**
-     * Stage translations from a locale-keyed array.
-     * ['en' => 'Chair', 'ar' => 'كرسي'] → staged per locale per key
+     * Stage a locale-keyed array for one field.
+     * ['en' => 'Chair', 'ar' => 'كرسي'] → stagedTranslations['en']['name'] = 'Chair'
      */
     protected function stageFromLocaleArray(string $field, array $localeValues): void
     {
@@ -89,23 +77,10 @@ trait HasTranslations
         }
     }
 
-    /**
-     * Determine if a key is a real DB column (not purely a translatable field).
-     * Override for strict schema-based checking if needed.
-     */
-    protected function isRealColumn(string $key): bool
-    {
-        return in_array($key, $this->getFillable(), true)
-            && ! in_array($key, $this->getTranslatableAttributes(), true);
-    }
-
     // -------------------------------------------------------------------------
-    // Attribute interception — reading
+    // getAttribute — transparent reading
     // -------------------------------------------------------------------------
 
-    /**
-     * Intercept getAttribute to transparently return translated value.
-     */
     public function getAttribute($key): mixed
     {
         if ($this->isTranslatableAttribute($key) && $this->exists) {
@@ -116,8 +91,8 @@ trait HasTranslations
     }
 
     /**
-     * Get translation for a key in the active locale, with fallback chain.
-     * Chain: requested locale → default locale → first available → null
+     * Get translation for a key in the active locale.
+     * Fallback chain: requested locale → default locale → first available → null
      */
     public function getTranslation(string $key, ?string $locale = null): ?string
     {
@@ -155,17 +130,15 @@ trait HasTranslations
     }
 
     // -------------------------------------------------------------------------
-    // Manual writing API (still available when needed)
+    // Manual writing API
     // -------------------------------------------------------------------------
 
-    /** Stage a single translation. */
     public function setTranslation(string $key, string $locale, string $value): static
     {
         $this->stagedTranslations[$locale][$key] = $value;
         return $this;
     }
 
-    /** Stage multiple keys for one locale. */
     public function setTranslationsForLocale(string $locale, array $translations): static
     {
         foreach ($translations as $key => $value) {
@@ -174,7 +147,6 @@ trait HasTranslations
         return $this;
     }
 
-    /** Stage translations for multiple locales at once. */
     public function setTranslationsArray(array $translationsByLocale): static
     {
         foreach ($translationsByLocale as $locale => $keys) {
@@ -184,7 +156,8 @@ trait HasTranslations
     }
 
     /**
-     * Persist all staged translations. Called automatically after every save().
+     * Flush staged translations to the DB.
+     * Called automatically by the saved event.
      */
     public function persistStagedTranslations(): void
     {
@@ -213,11 +186,6 @@ trait HasTranslations
     // Eager loading
     // -------------------------------------------------------------------------
 
-    /**
-     * Scope: eager load translations to avoid N+1.
-     * Product::withTranslations()->get()      // all locales
-     * Product::withTranslations('ar')->get()  // ar + fallback locale only
-     */
     public function scopeWithTranslations($query, ?string $locale = null): void
     {
         $query->with(['translations' => function ($q) use ($locale) {
@@ -228,9 +196,6 @@ trait HasTranslations
         }]);
     }
 
-    /**
-     * Cache eager-loaded translations on the model after relation hydration.
-     */
     public function setRelation($relation, $value): static
     {
         parent::setRelation($relation, $value);
