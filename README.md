@@ -332,7 +332,7 @@ use MahmoudAbdelhamid\Transloquent\Http\Resources\TranslatableCollection;
 
 class ProductCollection extends TranslatableCollection
 {
-    public string $collects = ProductResource::class;
+    public $collects = ProductResource::class;
 }
 
 return new ProductCollection(Product::paginate(15));
@@ -617,6 +617,17 @@ UNIQUE (translatable_id, translatable_type, locale, key)
 |---|---|---|
 | `set.locale` | `SetLocaleMiddleware` | Parses `Accept-Language`, calls `App::setLocale()` |
 | `translation.mode` | `TranslationModeMiddleware` | Reads `X-Translation-Mode`, stores on `$request` |
+
+---
+
+## Testing
+
+The test suite uses [Pest](https://pestphp.com) and [Orchestra Testbench](https://github.com/orchestral/testbench) with an in-memory SQLite database (requires the `pdo_sqlite` PHP extension).
+
+```bash
+composer install
+composer test
+```
 
 ---
 

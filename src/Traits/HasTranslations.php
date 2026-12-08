@@ -123,8 +123,18 @@ trait HasTranslations
         $locale        = $locale ?? app()->getLocale();
         $defaultLocale = config('transloquent.default_locale', 'en');
 
-        // Use eager-loaded cache first (avoids extra queries)
-        if (! empty($this->loadedTranslations)) {
+        // Unsaved model — nothing can be stored for it yet
+        if ($this->getKey() === null) {
+            return null;
+        }
+
+        // Use eager-loaded cache first (avoids extra queries).
+        // The global scope only loads the active + default locales, so for any
+        // other explicitly requested locale that isn't cached we must query.
+        $cacheCoversLocale = isset($this->loadedTranslations[$locale][$key])
+            || $locale === app()->getLocale();
+
+        if (! empty($this->loadedTranslations) && $cacheCoversLocale) {
             return $this->loadedTranslations[$locale][$key]
                 ?? $this->loadedTranslations[$defaultLocale][$key]
                 ?? $this->loadedTranslations[array_key_first($this->loadedTranslations)][$key]
@@ -193,7 +203,7 @@ trait HasTranslations
                 ->from(config('transloquent.table', 'translations'))
                 ->whereColumn(
                     config('transloquent.table', 'translations') . '.translatable_id',
-                    $this->getTable() . '.id'
+                    $this->getQualifiedKeyName()
                 )
                 ->where(
                     config('transloquent.table', 'translations') . '.translatable_type',
@@ -270,8 +280,16 @@ trait HasTranslations
                     ],
                     ['value' => $value]
                 );
+
+                // Keep the in-memory cache in sync so re-reads see the new value
+                if (! empty($this->loadedTranslations)) {
+                    $this->loadedTranslations[$locale][$key] = $value;
+                }
             }
         }
+
+        // The loaded relation is now stale; drop it so it lazy-loads fresh if accessed
+        $this->unsetRelation('translations');
 
         $this->stagedTranslations = [];
     }

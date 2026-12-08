@@ -14,7 +14,7 @@ use Illuminate\Http\Resources\Json\ResourceCollection;
  *
  *   class ProductCollection extends TranslatableCollection
  *   {
- *       public string $collects = ProductResource::class;
+ *       public $collects = ProductResource::class;
  *   }
  *
  * Usage in controller:
