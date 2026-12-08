@@ -21,7 +21,7 @@ class TransloquentServiceProvider extends ServiceProvider
     {
         // Publish config
         $this->publishes([
-            __DIR__ . '/../config/transloquent.php' => config_path('translatable.php'),
+            __DIR__ . '/../config/transloquent.php' => config_path('transloquent.php'),
         ], 'transloquent-config');
 
         // Publish migrations
