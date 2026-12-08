@@ -41,6 +41,9 @@ jobs:
 
       - name: Install dependencies
         run: |
+          # Laravel 10/11 are EOL and have unpatched advisories; Composer >= 2.9 blocks
+          # installing them by default. We only need them here to test compatibility.
+          composer config audit.block-insecure false
           composer require "illuminate/support:${{ matrix.laravel }}" --no-interaction --no-update
           composer require "orchestra/testbench:${{ matrix.testbench }}" --dev --no-interaction --no-update
           composer update --prefer-dist --no-interaction --no-progress -W
